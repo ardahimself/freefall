@@ -1,6 +1,6 @@
 # freefall-live
 
-Freefall, optimized for Windows use.
+Freefall, optimized for Windows use. Built on Freefall v0.5.0.
 
 Tell Claude what you want done on your PC and watch it happen: it opens apps, clicks, types, scrolls and manages
 windows with a visible cursor.

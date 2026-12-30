@@ -99,8 +99,16 @@ ASK = re.compile(
     r"bosalt(?:in)?|cop kutusu\w* (?:tasi|gonder)\w*|onayla(?:yin)?|kabul (?:et|edi)\w*|izin ver\w*|yukle(?:yin)?|"
     r"kur(?:un)?|oturum\w* ac(?:in|iniz)?|giris yap\w*|kay(?:it ol|dol)\w*|uye ol\w*|abone ol\w*|send|reply|share|"
     r"publish|post|delete|remove|move to (?:trash|recycle bin)|submit|allow|accept|agree|install|uninstall|confirm|"
-    r"sign[ -]?(?:in|up)|log[ -]?in|subscribe)\b"
+    r"sign[ -]?(?:in|up)|log[ -]?in|subscribe|"
+    # Lost work, accounts and people. Freefall leaves Turkish names to this list, see LETTERS.
+    r"kaydetme(?:den)?|degisiklikleri (?:at|sil)\w*|sifirla(?:yin)?|bicimlendir(?:in)?|cikis yap\w*|oturumu\w* kapat\w*|"
+    r"devre disi birak\w*|hesab\w* (?:kapat|dondur|sil)\w*|engelle(?:yin)?|arkadasliktan cikar\w*|"
+    r"(?:sunucu|grup|kanal)\w* ayril\w*|don.?t save|without saving|discard|reset(?! zoom)|log ?out|sign ?out|"
+    r"deactivate|unfriend|leave (?:server|group|channel))\b"
 )
+# Freefall asks about every name with letters its risk lists do not use, Turkish ones included. The lists above read
+# Turkish, so it gets those names in plain letters. Names in other unread languages still make it ask.
+LETTERS = str.maketrans("ğışĞİŞ", "gisGIS")
 RISKY_DIALOG = re.compile(ASK.pattern + r"|\b(?:sil|kaldir|gonder|yukle|kur|odeme|bosalt)(?:me|ma)\w*|\bkalici\b")
 BACKS_OUT = re.compile(r"(?:iptal|hayir|vazgec|kapat|geri|cancel|no|close|back)\b")
 AFFIRMS = {"evet", "tamam", "ok", "yes", "devam", "devam et", "continue"}
@@ -326,6 +334,33 @@ def windows() -> list[tuple[Target, str]]:
 
     win32gui.EnumWindows(visit, None)
     return found
+
+
+def hosted(target: Target) -> str:
+    """The program behind a window. Store apps such as Calculator sit in a frame owned by another process."""
+    if target.app != "applicationframehost.exe":
+        return target.app
+    found = []
+
+    def visit(hwnd, _):
+        inner = hd.window_target(hwnd)
+        if inner and inner.pid != target.pid:
+            found.append(inner.app)
+
+    try:
+        win32gui.EnumChildWindows(target.hwnd, visit, None)
+    except win32gui.error:
+        pass
+    return found[0] if found else target.app
+
+
+def app_windows(app: str) -> list[Target]:
+    """Open windows of an app the launcher knows, front to back."""
+    from freefall import hands_apps
+
+    names = hands_apps._CATALOG[app][2]
+    framed = [t for t, _ in windows() if t.app == "applicationframehost.exe" and hosted(t) in names]
+    return hands_apps._windows(app) + framed
 
 
 def popups(target: Target) -> list[int]:
@@ -953,6 +988,7 @@ class Live:
 
     def expand(self, line: str) -> list[tuple[str, str]]:
         """(line, expected element name). #N becomes its pixel; type #N becomes a click plus typing."""
+        line = re.sub(r"^\s*(double|right)[\s_-]+click\b", lambda m: m[1] if m[1].lower() == "double" else "rightclick", line, flags=re.I)
         match = re.match(r"\s*(click|double|move|scroll|point|type|rightclick)\s+#(\d+)\b(.*)$", line, re.I | re.S)
         if not match:
             return [(line, "")]
@@ -973,7 +1009,10 @@ class Live:
         control, dialog = what.get("control"), plain(what.get("dialog"))
         in_text = bool(what.get("editable")) and (control != DOCUMENT or what.get("role") == "editor")
         presses = verb in ("click", "double") or bool(keys & {"return", "space"})
-        shown = {k: v for k, v in what.items() if k not in ("control", "editable", "key")}
+        shown = {
+            k: v.translate(LETTERS) if isinstance(v, str) else v
+            for k, v in what.items() if k not in ("control", "editable", "key")
+        }  # fmt: skip
 
         def ask(reason):
             if not approved:
@@ -1273,7 +1312,7 @@ class Live:
         await self.quiet()
         self.guard()
         ticket = self.io.epoch()
-        if app and (running := hands_apps._windows(app)):
+        if app and (running := app_windows(app)):
             front = await self.bring(running[0])
             result = {"opened": what, "window": front.hwnd}
             if len(running) > 1:
@@ -1299,7 +1338,7 @@ class Live:
             now = [t for t, _ in windows()]
             new = [t for t in now if t.hwnd not in before]
             if app:
-                new = hands_apps._windows(app)
+                new = app_windows(app)
             elif web:
                 new = [t for t in now if t.app == browser] or new
             if new:
@@ -1467,9 +1506,23 @@ def build(live: Live):
 async def check() -> int:
     """`server.py --check`: does everything load here? Reads only, no input and no pictures."""
     live, failed = Live(), 0
+
+    async def launcher():
+        from freefall import hands_apps  # loaded only when something is opened
+
+        if hands_apps.identify("not defteri") != "notepad":
+            raise Refusal("app names are not recognised")
+
+    async def grammar_and_gate():
+        command = commands.parse_line("click 5 5", width=10, height=10)
+        what = {"title": "Kapat", "control": 50000, "role": "button", "id": "x"}
+        await live.approve(command, what, Target(1, 1, "notepad.exe"), False)
+
     for name, work in (
         ("Input DLL and Esc hotkey", live.start),
         ("Accessibility", lambda: live.ax.run(lambda: True, timeout=15.0)),
+        ("App launcher", launcher),
+        ("Safety gate", grammar_and_gate),
         ("Overlay files", lambda: asyncio.to_thread((HERE / "overlay.py").read_bytes)),
         ("MCP tools", lambda: build(live).list_tools()),
     ):

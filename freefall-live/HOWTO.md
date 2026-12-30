@@ -26,7 +26,7 @@ kullanıcıya sor, onay verirse `winget install Python.Python.3.13` çalıştır
    ```
 
    Betik `.venv` oluşturur, sürümleri ve özetleri sabitlenmiş paketleri kurar, DLL'in özetini doğrular, her şeyin
-   yüklendiğini denetler ve sunucuyu Claude Code'a kullanıcı düzeyinde ekler. Dört satır da `ok` olmalı.
+   yüklendiğini denetler ve sunucuyu Claude Code'a kullanıcı düzeyinde ekler. Bütün satırlar `ok` olmalı.
 
 3. Kullanıcıya yeni bir Claude Code oturumu açmasını söyle. MCP araçları açık oturuma sonradan gelmez.
 
@@ -142,6 +142,8 @@ Aynı adım iki kez reddedilirse üçüncü kez deneme. `say` ile sorunu kullan�
 - Parola, kart, kimlik numarası ve ödeme adımları kullanıcıya aittir. Araç bunları reddeder, etrafından dolaşma.
 - Kullanıcının ekranı yayında olabilir. Özel bir sayfa açmadan önce uyar.
 - Kullanıcı istemeden mesaj gönderme, silme, satın alma veya kurma.
+- Denetim düğmelerin adını Türkçe, İngilizce ve bazı büyük dillerde okur, hepsini yakalayamaz. Adı başka dilde olan ya da
+  yanlış yazılmış riskli bir düğmede kendin sor.
 - Terminaller, parola yöneticileri, Claude ve Codex uygulamaları ile Roblox oyuncusu kapalıdır. Bu bilinçli bir sınırdır.
 - Kullanıcıya gerekeni `say` ile yaz, sohbette bir iki kelimeyle bitir. Adımları anlatma, kart zaten gösteriyor.
 - Kullanıcıya baştan söyle: **iki kez Esc seni anında durdurur.** Baktığın pencerelerin resmi Claude'a gider.
@@ -152,6 +154,12 @@ Kurulumu denetlemek için (girdi göndermez):
 
 ```powershell
 .venv\Scripts\python.exe -I -X utf8 -B server.py --check
+```
+
+Neyin sorulduğunu ve neyin reddedildiğini denetlemek için (birkaç saniye, girdi göndermez):
+
+```powershell
+.venv\Scripts\python.exe -I -X utf8 -B tests\gate_check.py
 ```
 
 Uçtan uca denemek için aşağıdakini çalıştır. Kendi küçük test penceresini açar ve bir dakikadan kısa sürer. Bu sırada
