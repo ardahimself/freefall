@@ -1,54 +1,40 @@
 # freefall-live
 
-Hands-free control of a Windows PC for Claude Code. An MCP server that lets Claude open apps, click, type, scroll and
-manage windows while you watch: it moves the real mouse pointer, shows its own arrow labelled "Claude" and a small card
-that says what it is doing. You talk or write to Claude, Claude picks the steps, everything runs on your own machine.
+Freefall, optimized for Windows use.
 
-This folder is an unofficial addition to a fork of [Freefall](https://github.com/walidboulanouar/freefall). It uses
-Freefall's command grammar and safety gate. It is not made or supported by the Freefall maintainers.
+Tell Claude what you want done on your PC and watch it happen: it opens apps, clicks, types, scrolls and manages
+windows with a visible cursor.
 
-**Setting it up with an agent?** Give Claude [HOWTO.md](HOWTO.md) (Turkish). It covers setup, use and troubleshooting.
+## Install
 
-## Set up
-
-Needs Windows 10 or 11 (x64) and either [uv](https://docs.astral.sh/uv/) or 64-bit Python 3.11 or newer.
+You need Windows 10 or 11 (x64), [Claude Code](https://code.claude.com), and [uv](https://docs.astral.sh/uv/) or
+Python 3.11+ (64-bit).
 
 ```powershell
+git clone --depth 1 https://github.com/ardahimself/freefall.git
+cd freefall\freefall-live
 powershell -ExecutionPolicy Bypass -File install.ps1 -Register
 ```
 
-This creates `.venv` in this folder, installs hash-pinned packages, checks that everything loads and adds the server to
-Claude Code for your user. Start a new Claude Code session afterwards. Keep the folder where it is, or run `-Unregister`
-and set it up again. Removing it: `-Unregister`, then delete the folder.
+Then start a new Claude Code session. Or give Claude [HOWTO.md](HOWTO.md) and let it do the setup.
 
-## Safety
+## Use
 
-- **Esc twice stops Claude at once.** Any key, click or wheel turn of yours also interrupts the step in progress.
-- Sending, deleting, installing, signing in and similar steps wait for your yes. Paying and buying are refused.
-- Password, card and ID fields are refused, as are terminals, password managers, the Claude and Codex apps and the
-  Roblox player.
-- **Pictures of your windows go to Claude**, because that is how it sees. Only the window it works in is captured, never
-  the whole desktop.
-- The checks read button names and labels. They can miss a badly labelled button, so keep an eye on the screen.
-- `bin/freefall_hands.dll` holds a keyboard and mouse hook (for Esc and for noticing you). It logs nothing and has no
-  network code. It is unsigned, so antivirus software may question it. Source: [native/src/lib.rs](native/src/lib.rs),
-  built with `cargo build --release` in `native/`.
+Just ask:
 
-## Limits
+- "Open YouTube and search for lofi"
+- "Move Spotify to my second screen"
+- "Show the desktop"
 
-- Messages on screen and refusals are in Turkish.
-- No dragging, no Windows key combinations (the `window` tool covers the common ones), no windows running as
-  administrator.
-- Some apps, Roblox Studio among them, often do not list their buttons. Claude then goes by the picture.
+**Press Esc twice to stop it at any time.**
 
-## What is in here
+## Good to know
 
-| Path | What it is |
-| --- | --- |
-| `server.py` | The MCP server: looking, acting, windows, confirmations |
-| `overlay.py` | The arrow and the card. Only draws |
-| `vendor/freefall/` | The Freefall modules it needs, from upstream commit `67d3757`, plus three `hands_*` modules |
-| `bin/`, `native/` | The input DLL and its Rust source |
-| `tests/live_check.py` | End-to-end check against its own test window |
+- It asks before sending, deleting or installing something. It does not pay, and it does not type passwords.
+- Claude sees pictures of the window it is working in.
+- The input DLL is unsigned, so your antivirus may ask about it. Its source is in [native](native/src/lib.rs).
+- On-screen messages are in Turkish.
 
-MIT licensed, like Freefall. See [LICENSE](LICENSE).
+To remove it, run `install.ps1 -Unregister` and delete the folder.
+
+Unofficial fork of [Freefall](https://github.com/walidboulanouar/freefall). [MIT license](LICENSE).
