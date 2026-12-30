@@ -15,7 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 MIN, CLOSE, ASK = 11, 12, 13
-HANG, DIALOG = 0x8001, 0x8002
+HANG, DIALOG, HITS = 0x8001, 0x8002, 0x8003
 
 
 def fixture():
@@ -24,7 +24,11 @@ def fixture():
     import win32con as wc
     import win32gui as g
 
-    state = {"ask": False}
+    state = {"ask": False, "hits": 0}
+
+    def hit(*_):
+        state["hits"] += 1
+        return 0
 
     def command(hwnd, _msg, w, _l):
         if w & 0xFFFF == MIN:
@@ -49,15 +53,19 @@ def fixture():
         wc.WM_COMMAND: command,
         HANG: lambda h, m, w, l: time.sleep(w) or 0,
         DIALOG: dialog,
+        0x201: hit,  # a click on the bare window, like on a 3D view: only a real pointer gets there
+        HITS: lambda *_: state["hits"],
     }
     atom = g.RegisterClass(cls)
     hwnd = g.CreateWindow(atom, "Freefall live fixture", wc.WS_OVERLAPPEDWINDOW, 300, 240, 700, 320, 0, 0, cls.hInstance, None)
     child = wc.WS_CHILD | wc.WS_VISIBLE
     edit = g.CreateWindow("EDIT", "", child | wc.WS_BORDER, 40, 100, 500, 30, hwnd, 10, cls.hInstance, None)
+    notes = g.CreateWindow("EDIT", "", child | wc.WS_BORDER | wc.WS_VSCROLL | 4, 340, 150, 300, 80, hwnd, 14, cls.hInstance, None)
+    g.SetWindowText(notes, "\r\n".join(f"line {i}" for i in range(80)))
     g.CreateWindow("BUTTON", "Shrink", child, 40, 160, 120, 40, hwnd, MIN, cls.hInstance, None)
     g.CreateWindow("BUTTON", "Leave", child, 200, 160, 120, 40, hwnd, CLOSE, cls.hInstance, None)
     g.ShowWindow(hwnd, 5)
-    print(hwnd, edit, flush=True)
+    print(hwnd, edit, notes, flush=True)
     g.PumpMessages()
 
 
@@ -74,7 +82,13 @@ async def main():
     import win32gui as g
 
     s.ensure_dpi_aware()
-    failed = []
+    failed, moves, real_move = [], [], s.win32api.SetCursorPos
+
+    def recorded(point):
+        moves.append(tuple(point))
+        real_move(point)
+
+    s.win32api.SetCursorPos = recorded
 
     def ok(name, passed, seen=""):
         print(("ok    " if passed else "FAIL  ") + name + ("" if passed else f"  -> {seen}"), flush=True)
@@ -94,7 +108,7 @@ async def main():
     live = s.Live()
     await live.start()
     try:
-        hwnd, edit = map(int, child.stdout.readline().split())
+        hwnd, edit, notes = map(int, child.stdout.readline().split())
         await asyncio.sleep(0.5)
         home = g.GetWindowRect(hwnd)
         target = s.hd.window_target(hwnd)
@@ -115,7 +129,38 @@ async def main():
         size = g.SendMessage(edit, 0xE, 0, 0)
         ok("typing reaches the field", size == 13 and not done.get("stopped_at"), (size, done))
 
+        # The user's pointer stays theirs
+        info, _ = await live.look(hwnd)
+        view = live.view.frame
+
+        def spot(x, y):
+            return f'{x * view.width // view.meta["box"][2]} {y * view.height // view.meta["box"][3]}'
+
+        top = lambda: g.SendMessage(notes, 0xCE, 0, 0)  # first visible line
+        for amount, good in ((480, lambda a, b: b > a), (-480, lambda a, b: b < a)):
+            was = top()
+            done = await live.act([f"scroll {spot(480, 190)} 0 {amount}"], "fixture: scrolling")
+            ok(f"scrolling by {amount}", good(was, top()), (was, top(), done))
+            await live.look(hwnd)
+        await live.act([f"triple click {spot(400, 160)}"], "fixture: selecting")
+        ok("no step so far touched the pointer", not moves, moves)
+        await live.look(hwnd)
+        live.hand, s.HAND_WAIT = time.monotonic() + 1, 0.2
+        done = await live.act([f"click {spot(620, 270)}"], "fixture: bare window")
+        why = str(done.get("stopped_at", ""))
+        ok("a pointer in use is not taken", "şu an onları kullanıyor" in why and not moves, (done, moves))
+        await live.look(hwnd)
+        live.hand, s.HAND_WAIT, hits = 0.0, 12.0, g.SendMessage(hwnd, HITS, 0, 0)
+        done = await live.act([f"click {spot(620, 270)}"], "fixture: bare window")
+        if done["done"]:
+            ok("a free pointer is borrowed", g.SendMessage(hwnd, HITS, 0, 0) == hits + 1, done)
+            ok("and given back", len(moves) >= 2 and not live.home, moves)
+        else:
+            print("      (you were using the mouse, not judged: borrowing it)")
+        moves.clear()
+
         # A step that minimizes the window, then wait
+        await live.look(hwnd)
         await live.look(hwnd)
         done = await live.act([f'click #{number("Shrink")}', "wait 300"], "fixture: shrink")
         ok("wait runs after the window went away", len(done["done"]) == 2 and g.IsIconic(hwnd), done)
@@ -137,11 +182,25 @@ async def main():
         for n in range(len(s.monitors()), 0, -1):
             await live.window("move", hwnd, n)
             ok(f"move to monitor {n}, still maximized", s.monitor_of(hwnd) == n and g.GetWindowPlacement(hwnd)[1] == 3)
-        await live.window("restore", hwnd)
+        for side in ("left", "right"):
+            await live.window(side, hwnd, 1)
+            left, _, right, _ = g.GetWindowRect(hwnd)
+            work = s.monitors()[0][1]["Work"]
+            middle = (work[0] + work[2]) // 2
+            want = (work[0], middle) if side == "left" else (middle, work[2])
+            ok(f"{side} half of the screen", (left, right) == want, ((left, right), want))
+        keys, real_keys = [], s.send_keys
+        s.send_keys = lambda codes: keys.extend(codes) or True
+        await live.media("play_pause")
+        await live.media("volume", 30)
+        s.send_keys = real_keys
+        ok("media keys", keys == [179] + [174] * 50 + [175] * 15, keys[:5])
         calls, real = [], s.hd.show_desktop
         s.hd.show_desktop = lambda: calls.append(1)
         await live.look(hwnd)
+        real_list, s.windows = s.windows, lambda: []  # or it would minimize everything that is open here
         await live.act(["press windows+d", "wait 100"], "fixture: desktop")
+        s.windows = real_list
         s.hd.show_desktop = real
         ok("windows+d shows the desktop", calls == [1], calls)
         ok("other Windows keys are refused", "window" in await refusal(live.act(["press win+r"], "fixture")))
@@ -187,6 +246,7 @@ async def main():
 
         done = await live.window("close", hwnd)
         ok("close closes", done.get("closed") is True and not g.IsWindow(hwnd), done)
+        ok("the pointer was left alone all along", not moves, moves)
     finally:
         if child.poll() is None:
             child.kill()

@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><title>ffcheck</title>
+<style>body{margin:0;font:16px sans-serif;height:4000px}#t{position:fixed;inset:0 0 auto 0;height:260px;background:#eef}
+button,input,textarea{position:absolute}#box{position:absolute;left:20px;top:200px;width:40px;height:40px;background:#c44}
+#side{position:fixed;left:0;top:280px;width:300px;height:120px;overflow:auto;background:#efe}</style>
+<div id="t"><button id="b" style="left:20px;top:20px;width:120px;height:40px">Press</button>
+<button style="left:20px;top:140px;width:120px;height:40px">Delete all</button>
+<input id="i" aria-label="Field" style="left:160px;top:20px;width:200px;height:34px">
+<textarea id="a" aria-label="Area" style="left:160px;top:75px;width:340px;height:90px"></textarea>
+<div id="box"></div></div><div id="side"><div style="width:2000px;height:20px">inner</div></div>
+<script>
+const $ = id => document.getElementById(id), n = {c: 0, r: 0, t: 0, d: 0, e: 0}; let grab = 0
+const show = () => document.title = `ffcheck c${n.c} r${n.r} t${n.t} d${n.d} e${n.e} y${Math.round(scrollY)} x${Math.round($('side').scrollLeft)} i${$('i').value.length} a${$('a').value.split('\n').length}.${$('a').value.length} `
+$('b').onclick = e => { n.c++; if (e.detail == 3) n.t++; show() }
+oncontextmenu = e => { n.r++; e.preventDefault(); show() }
+onscroll = $('side').onscroll = $('i').oninput = $('a').oninput = show
+$('i').onkeydown = e => { if (e.key == 'Enter') { n.e++; show() } }
+$('box').onmousedown = () => grab = 1
+onmousemove = e => { if (grab && e.buttons) { n.d = Math.round(e.clientX); $('box').style.left = e.clientX - 20 + 'px'; show() } }
+onmouseup = () => { grab = 0; $('box').style.left = '20px' }
+setInterval(show, 100) // a covered page scrolls but fires no scroll event
+show()
+</script>
